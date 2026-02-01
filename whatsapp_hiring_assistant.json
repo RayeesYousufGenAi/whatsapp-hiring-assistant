@@ -1,0 +1,571 @@
+{
+    "name": "WhatsApp Hiring Assistant - Catalyst",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "whatsapp-hiring-webhook",
+                "responseMode": "responseNode",
+                "options": {}
+            },
+            "id": "webhook-main",
+            "name": "WhatsApp Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                300
+            ],
+            "webhookId": "catalyst-hiring-webhook"
+        },
+        {
+            "parameters": {
+                "mode": "runOnceForAllItems",
+                "jsCode": "// Extract message details from WhatsApp webhook\nconst body = $input.first().json.body || $input.first().json;\nconst message = (body.message || body.text || '').toLowerCase().trim();\nconst from = body.from || body.sender || 'unknown';\nconst name = body.name || body.senderName || 'Candidate';\n\nreturn [{\n  json: {\n    originalMessage: message,\n    from: from,\n    name: name,\n    timestamp: new Date().toISOString(),\n    sessionId: from\n  }\n}];"
+            },
+            "id": "code-extract",
+            "name": "Extract Message Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                460,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "mode": "runOnceForAllItems",
+                "jsCode": "// Check if this is a first message (greeting)\nconst message = $json.originalMessage;\nconst greetingKeywords = ['hi', 'hello', 'hey', 'start', 'hii', 'hlo', 'namaste'];\n\nconst isFirstMessage = greetingKeywords.some(keyword => \n  message === keyword || message.startsWith(keyword + ' ') || message.length < 10\n);\n\nreturn [{\n  json: {\n    ...$json,\n    isFirstMessage: isFirstMessage\n  }\n}];"
+            },
+            "id": "code-first-check",
+            "name": "Check First Message",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                680,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "boolean": [
+                        {
+                            "value1": "={{ $json.isFirstMessage }}",
+                            "value2": true
+                        }
+                    ]
+                }
+            },
+            "id": "if-first-message",
+            "name": "Is First Message?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                900,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "responseMessage",
+                            "value": "Hi 👋\nThank you for contacting Catalyst Hiring Solutions!\n\nPlease join the below links for regular job updates:\n\n🔹 Job Update Group:\nhttps://chat.whatsapp.com/GvUNXdXS2uE1yytN8O1CoJ\n\n🔹 Job Update Channel:\nhttps://whatsapp.com/channel/0029VbAoqo2Dp2QEmwpMXI2K\n\n👉 Also, please reply and mention:\n1️⃣ Which job vacancy you are interested in\n2️⃣ Work preference (Work From Home / Work From Office)\n\nOur team will connect with you shortly 😊"
+                        },
+                        {
+                            "name": "sheetType",
+                            "value": "none"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "set-greeting",
+            "name": "Format Greeting",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                1120,
+                180
+            ]
+        },
+        {
+            "parameters": {
+                "mode": "runOnceForAllItems",
+                "jsCode": "// Rule-based keyword analysis\nconst message = $json.originalMessage;\n\n// Work Preference Detection\nconst wfhKeywords = ['work from home', 'wfh', 'remote', 'work at home', 'home based', 'from home'];\nconst wfoKeywords = ['work from office', 'wfo', 'office', 'gurgaon', 'gurugram', 'onsite', 'on site'];\n\nlet workPreference = 'unclear';\nlet confidence = 0;\n\n// Check WFH\nfor (const keyword of wfhKeywords) {\n  if (message.includes(keyword)) {\n    workPreference = 'wfh';\n    confidence = 0.9;\n    break;\n  }\n}\n\n// Check WFO (only if not already WFH)\nif (workPreference === 'unclear') {\n  for (const keyword of wfoKeywords) {\n    if (message.includes(keyword)) {\n      workPreference = 'wfo_gurugram';\n      confidence = 0.9;\n      break;\n    }\n  }\n}\n\n// Job Keywords for WFO Gurugram\nconst bfsiKeywords = [\n  'bfsi', 'capital market', 'wealth management', 'clearing', 'settlement',\n  'tax operations', 'asset servicing', 'corporate actions', 'trading',\n  'voice support', 'chat support', 'customer service', 'backend', 'finance',\n  'banking', 'investment', 'stock', 'equity'\n];\n\nlet jobMatch = 'general';\nfor (const keyword of bfsiKeywords) {\n  if (message.includes(keyword)) {\n    jobMatch = 'bfsi_capital_markets';\n    break;\n  }\n}\n\n// VA Keywords for WFH\nconst vaKeywords = ['virtual assistant', 'va', 'assistant', 'admin', 'support', 'executive assistant'];\nfor (const keyword of vaKeywords) {\n  if (message.includes(keyword)) {\n    if (workPreference === 'wfh' || workPreference === 'unclear') {\n      jobMatch = 'virtual_assistant';\n      workPreference = 'wfh'; // Auto-set to WFH for VA\n      confidence = 0.8;\n    }\n    break;\n  }\n}\n\nreturn [{\n  json: {\n    ...$json,\n    workPreference: workPreference,\n    jobMatch: jobMatch,\n    confidence: confidence,\n    needsClarification: workPreference === 'unclear'\n  }\n}];"
+            },
+            "id": "code-analyze",
+            "name": "Analyze Keywords",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                1120,
+                420
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "boolean": [
+                        {
+                            "value1": "={{ $json.needsClarification }}",
+                            "value2": true
+                        }
+                    ]
+                }
+            },
+            "id": "if-needs-clarification",
+            "name": "Needs Clarification?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                420
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "responseMessage",
+                            "value": "Thank you for your interest! 😊\n\nTo help you better, could you please specify:\n\n1️⃣ Are you looking for Work From Home or Work From Office roles?\n2️⃣ Which type of role interests you? (e.g., Virtual Assistant, BFSI, Customer Support)\n\nPlease reply with your preference."
+                        },
+                        {
+                            "name": "sheetType",
+                            "value": "none"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "set-clarification",
+            "name": "Ask Clarification",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                1560,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.workPreference }}",
+                            "value2": "wfh"
+                        }
+                    ]
+                }
+            },
+            "id": "if-wfh",
+            "name": "Is WFH?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                1560,
+                540
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "responseMessage",
+                            "value": "🚀 HIRING: Virtual Assistant (VA) – Remote (Full-Time)\n\n📍 Work From Home / Anywhere\n⏰ Shifts (IST):\n• 06:30 PM – 03:30 AM\n• 09:30 PM – 06:30 AM\n\n💼 Experience Required:\n• Minimum 2+ years full-time experience\n• Excellent English communication\n• Strong organization & follow-up skills\n• Career stability (no frequent switches)\n\n🛑 Not Eligible:\n• Freelancers / Teachers\n• Career gaps > 2 months\n\n💰 Salary:\n• ₹6.5 LPA (Probation – 3 months)\n• ₹8.5 LPA after confirmation\n\n🖥️ Work Setup Required:\n• Windows Laptop (i3/i5 9th Gen+, 8GB RAM)\n• 100 Mbps internet\n• Professional workspace\n\n📝 Apply Here (Mandatory):\n👉 https://forms.gle/rDuTdL6yg9pmgYR29\n\n📲 WhatsApp: +91 97977 13791"
+                        },
+                        {
+                            "name": "sheetType",
+                            "value": "wfh"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "set-wfh-message",
+            "name": "Format WFH Job",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                1780,
+                440
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.workPreference }}",
+                            "value2": "wfo_gurugram"
+                        }
+                    ]
+                }
+            },
+            "id": "if-wfo",
+            "name": "Is WFO Gurugram?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                1780,
+                640
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "responseMessage",
+                            "value": "🔥 WE'RE HIRING – CAPITAL MARKETS & BFSI ROLES 🔥\n\n📍 Location: Work From Office – Gurugram\n🏦 Process: International Backend & Chat – BFSI\n\n🧑💼 Open Positions:\n• Wealth Management\n• Clearing & Settlement\n• Tax Operations\n• Asset Servicing\n• Corporate Actions\n• Trading Operations\n• Voice Support (CS)\n• Chat Support (CS)\n\n💰 Salary:\n• Up to ₹32,000 CTC – Voice & Chat Support\n• Up to ₹39,000 CTC – Backend Roles\n\n🗓 Work Details:\n• 5 Working Days\n• 2 Rotational Week-Offs\n• Both-Side Cab (Within Hiring Zone)\n\n🎓 Eligibility:\n• Minimum 6 months experience (Mandatory)\n• Capital Markets / BFSI experience required\n• Immediate joiners preferred\n\n📞 Call / WhatsApp: +91 97977 13791\n\n📝 Apply Here (Mandatory):\nhttps://forms.gle/R4ScGvYXiCkSs8J29"
+                        },
+                        {
+                            "name": "sheetType",
+                            "value": "wfo"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "set-wfo-message",
+            "name": "Format WFO Job",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                2000,
+                540
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "responseMessage",
+                            "value": "Thank you for reaching out! 😊\n\nWe have multiple job openings. Please specify:\n\n1️⃣ Work From Home or Work From Office?\n2️⃣ Your area of interest (Virtual Assistant, BFSI, Customer Support, etc.)\n\nThis will help us share the most relevant opportunities with you!"
+                        },
+                        {
+                            "name": "sheetType",
+                            "value": "none"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "set-general",
+            "name": "General Response",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                2000,
+                740
+            ]
+        },
+        {
+            "parameters": {
+                "authentication": "oAuth2",
+                "operation": "append",
+                "documentId": {
+                    "__rl": true,
+                    "value": "1GeQfAdToCo5BhfXP713hVtV22EPP5qhSkcRFkk_asBs",
+                    "mode": "id"
+                },
+                "sheetName": {
+                    "__rl": true,
+                    "value": "Sheet1",
+                    "mode": "name"
+                },
+                "columns": {
+                    "mappingMode": "defineBelow",
+                    "value": {
+                        "Timestamp": "={{ $json.timestamp }}",
+                        "Name": "={{ $json.name }}",
+                        "Phone": "={{ $json.from }}",
+                        "Message": "={{ $json.originalMessage }}",
+                        "Work Preference": "Work From Home",
+                        "Job Match": "={{ $json.jobMatch }}"
+                    }
+                },
+                "options": {}
+            },
+            "id": "sheets-wfh",
+            "name": "Save to WFH Sheet",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 4,
+            "position": [
+                2220,
+                440
+            ],
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "your-google-sheets-credential-id",
+                    "name": "Google Sheets Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "authentication": "oAuth2",
+                "operation": "append",
+                "documentId": {
+                    "__rl": true,
+                    "value": "1cSxHupbK7J81pqSnfDh1zrSBhn2V5OmvbHlPio6NLsQ",
+                    "mode": "id"
+                },
+                "sheetName": {
+                    "__rl": true,
+                    "value": "Sheet1",
+                    "mode": "name"
+                },
+                "columns": {
+                    "mappingMode": "defineBelow",
+                    "value": {
+                        "Timestamp": "={{ $json.timestamp }}",
+                        "Name": "={{ $json.name }}",
+                        "Phone": "={{ $json.from }}",
+                        "Message": "={{ $json.originalMessage }}",
+                        "Work Preference": "Work From Office - Gurugram",
+                        "Job Match": "={{ $json.jobMatch }}"
+                    }
+                },
+                "options": {}
+            },
+            "id": "sheets-wfo",
+            "name": "Save to WFO Sheet",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 4,
+            "position": [
+                2220,
+                540
+            ],
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "your-google-sheets-credential-id",
+                    "name": "Google Sheets Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ { \"message\": $json.responseMessage } }}",
+                "options": {}
+            },
+            "id": "respond-webhook",
+            "name": "Send WhatsApp Response",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                2440,
+                440
+            ]
+        }
+    ],
+    "connections": {
+        "WhatsApp Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Extract Message Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract Message Data": {
+            "main": [
+                [
+                    {
+                        "node": "Check First Message",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Check First Message": {
+            "main": [
+                [
+                    {
+                        "node": "Is First Message?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Is First Message?": {
+            "main": [
+                [
+                    {
+                        "node": "Format Greeting",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Analyze Keywords",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format Greeting": {
+            "main": [
+                [
+                    {
+                        "node": "Send WhatsApp Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Analyze Keywords": {
+            "main": [
+                [
+                    {
+                        "node": "Needs Clarification?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Needs Clarification?": {
+            "main": [
+                [
+                    {
+                        "node": "Ask Clarification",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Is WFH?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Ask Clarification": {
+            "main": [
+                [
+                    {
+                        "node": "Send WhatsApp Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Is WFH?": {
+            "main": [
+                [
+                    {
+                        "node": "Format WFH Job",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Is WFO Gurugram?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format WFH Job": {
+            "main": [
+                [
+                    {
+                        "node": "Save to WFH Sheet",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Is WFO Gurugram?": {
+            "main": [
+                [
+                    {
+                        "node": "Format WFO Job",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "General Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format WFO Job": {
+            "main": [
+                [
+                    {
+                        "node": "Save to WFO Sheet",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "General Response": {
+            "main": [
+                [
+                    {
+                        "node": "Send WhatsApp Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Save to WFH Sheet": {
+            "main": [
+                [
+                    {
+                        "node": "Send WhatsApp Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Save to WFO Sheet": {
+            "main": [
+                [
+                    {
+                        "node": "Send WhatsApp Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "active": false,
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "versionId": "1",
+    "meta": {
+        "instanceId": "catalyst-hiring-instance"
+    }
+}
